@@ -1,0 +1,49 @@
+# Bot RSI(2) (SPY, QQQ, IWM, DIA) en paper trading, lancé par GitHub (tourne même PC éteint).
+# Deux horaires UTC pour couvrir l'heure d'été et d'hiver de New York ;
+# rsi2_bot.py n'agit qu'entre 15h25 et 16h00 à New York. Journal conservé sur la branche "trading-journal".
+name: Trading bot (paper)
+on:
+  schedule:
+    - cron: "30 19 * * 1-5"   # 15h30 NY (été)
+    - cron: "30 20 * * 1-5"   # 15h30 NY (hiver)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "check (teste les clés) ou run (décision du jour)"
+        required: true
+        default: check
+concurrency: trading-bot
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Choisir l'action
+        id: act
+        run: |
+          if [ -n "${{ github.event.inputs.action }}" ]; then echo "a=${{ github.event.inputs.action }}" >> "$GITHUB_OUTPUT";
+          else echo "a=run" >> "$GITHUB_OUTPUT"; fi
+      - name: Récupérer le journal
+        run: |
+          git fetch origin trading-journal && git show origin/trading-journal:rsi2_journal.jsonl > rsi2_journal.jsonl || true
+      - name: Lancer le bot
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_BASE_URL: https://paper-api.alpaca.markets
+        run: python rsi2_bot.py ${{ steps.act.outputs.a }}
+      - name: Sauvegarder le journal
+        if: always()
+        run: |
+          [ -s rsi2_journal.jsonl ] || exit 0
+          cp rsi2_journal.jsonl /tmp/rsi2_journal.jsonl
+          git config user.name "trading-bot" && git config user.email "trading-bot@users.noreply.github.com"
+          git checkout --orphan trading-journal-tmp && git rm -rqf . && cp /tmp/rsi2_journal.jsonl rsi2_journal.jsonl
+          git add rsi2_journal.jsonl && git commit -qm "journal $(date -u +%F_%H%M)" && git push -f origin HEAD:trading-journal

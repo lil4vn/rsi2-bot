@@ -1,0 +1,6 @@
+.env
+.env.*
+rsi2_journal.jsonl
+__pycache__/
+.venv/
+STOP
